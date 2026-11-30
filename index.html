@@ -170,6 +170,16 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
 .row-open:hover .name { color: var(--accent) }
 .fav-badge { display: flex; align-items: center; gap: 4px; font-size: 13px; flex: none }
 .chips-filter { display: flex; flex-wrap: wrap; gap: 6px }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--sunk); padding: 4px; border-radius: 14px }
+.seg button { border: 0; background: none; border-radius: 10px; padding: 9px 8px; font-weight: 700; font-size: 14px; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 6px }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.18) }
+.seg-n { font-size: 11px; background: var(--line); color: var(--ink); border-radius: 999px; padding: 1px 7px; font-variant-numeric: tabular-nums }
+.day-wrap { display: flex; flex-direction: column; gap: 5px }
+.day-extra { padding-left: 72px }
+.extra-add, .extra-chip { border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600 }
+.extra-add { background: none; border: 1px dashed var(--line); color: var(--muted) }
+.extra-chip { background: color-mix(in srgb, var(--mustard) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--mustard) 45%, var(--line)); color: var(--ink) }
+.chip.cat { color: var(--ink); background: color-mix(in srgb, var(--mustard) 18%, var(--sunk)) }
 .chips-filter button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--muted) }
 .chips-filter button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
 .sheet.rc { max-height: 92vh; gap: 14px }
@@ -239,6 +249,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     me: store.get("wew-me"), members: [], recipes: [], votes: {}, plan: { days: {} }, shop: { checked: {}, extra: [], hidden: {}, notes: {} },
     draft: { emoji: "🥗" }, draftFile: null, formOpen: false, saving: false, lastJson: "", busy: 0,
   };
+  S.deckMode = store.get("wew-deck") === "treat" ? "treat" : "main";
   const t0 = store.get("wew-tab"); if (TABS.some(x => x.id === t0)) S.tab = t0;
   if (TABS.some(x => "#" + x.id === location.hash)) S.tab = location.hash.slice(1);
 
@@ -278,7 +289,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       S.members = st.members || [];
       S.recipes = (st.recipes || []).filter(r => r && r.name);
       S.votes = st.votes || {};
-      S.plan = { days: (st.kv && st.kv.plan && st.kv.plan.days) || {} };
+      S.plan = { days: (st.kv && st.kv.plan && st.kv.plan.days) || {}, extras: (st.kv && st.kv.plan && st.kv.plan.extras) || {} };
       const sh = (st.kv && st.kv.shop) || {}; S.shop = { checked: sh.checked || {}, extra: sh.extra || [], hidden: sh.hidden || {}, notes: sh.notes || {} };
       if (S.me && !S.members.some(x => x.id === S.me)) { S.me = null; store.set("wew-me", null); }
       const a = document.activeElement;
@@ -422,6 +433,8 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     const phText = () => D.file ? "Foto: " + D.file.name : (existing && existing.photo ? "Foto ersetzen (optional)" : "Foto (optional)");
     const phLabel = h("label", { for: pre + "photo", text: phText() });
     const ph = h("input", { id: pre + "photo", type: "file", accept: "image/*", onchange: e => { D.file = e.target.files[0] || null; phLabel.textContent = phText(); } });
+    const cs = h("select", { id: pre + "cat" }, Object.entries(CATS).map(([k, c]) => h("option", { value: k, selected: (D.cat || "main") === k }, c.ic + " " + c.label)));
+    cs.addEventListener("change", () => { D.cat = cs.value; });
     const lines = s => (s || "").split("\n").map(x => x.trim()).filter(Boolean);
     let busy = false;
     return h("form", { class: "add", onsubmit: async e => {
@@ -433,7 +446,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       const base = existing ? recipeData(byId(existing.id) || existing) : { addedBy: S.me || null };
       const data = { ...base, name, emoji: (D.emoji || "").trim() || "🍽️", minutes: parseInt(D.min, 10) || null,
         tags: (D.tags || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 8),
-        ingredients: lines(D.ingr).slice(0, 60), steps: lines(D.steps).slice(0, 40) };
+        ingredients: lines(D.ingr).slice(0, 60), steps: lines(D.steps).slice(0, 40), category: D.cat || "main" };
       if (photo) data.photo = photo;
       try { await saveRecipe(id, data); }
       catch (err) { busy = false; if (btn) { btn.disabled = false; btn.textContent = label; } return; }
@@ -441,6 +454,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       onSaved(id, name);
     } },
       h("div", { class: "grid2" }, f("emoji", "Emoji", em), f("name", "Name", nm), f("min", "Minuten", mn, "f-min")),
+      f("cat", "Kategorie", cs),
       h("div", { class: "field" }, phLabel, ph),
       f("tags", "Schlagworte (mit Komma)", tg),
       f("ingr", "Zutaten (eine pro Zeile)", ig),
@@ -451,7 +465,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   function editRecipe(id) {
     const r = byId(id); if (!r) return;
     const D = { emoji: r.emoji || "", name: r.name, min: r.minutes ? String(r.minutes) : "", tags: (r.tags || []).join(", "),
-      ingr: (r.ingredients || []).join("\n"), steps: (r.steps || []).join("\n"), file: null };
+      ingr: (r.ingredients || []).join("\n"), steps: (r.steps || []).join("\n"), cat: r.category || "main", file: null };
     sheetWrap([
       h("div", { class: "bar", style: "justify-content:space-between" }, h("h2", { text: "Rezept bearbeiten" }),
         h("button", { class: "icon-btn", type: "button", "aria-label": "Schließen", onclick: closeSheet, text: "✕" })),
@@ -463,9 +477,14 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   const myVotes = () => (S.me && S.votes[S.me]) || {};
   const byId = id => S.recipes.find(r => r.id === id);
   const member = id => S.members.find(x => x.id === id);
-  function deck() {
+  const CATS = { main: { ic: "🍽️", label: "Hauptgericht", plural: "Hauptgerichte" }, sweet: { ic: "🧁", label: "Süßes & Backen", plural: "Süßes" }, snack: { ic: "🥨", label: "Snack & Dip", plural: "Snacks" } };
+  const catOf = r => (r && CATS[r.category]) ? r.category : "main";
+  const isMainR = r => catOf(r) === "main";
+  const fitsMode = (r, mode) => mode === "treat" ? !isMainR(r) : isMainR(r);
+  function deck(mode) {
+    mode = mode || S.deckMode || "main";
     const mine = myVotes();
-    return S.recipes.filter(r => !(r.id in mine)).sort((a, b) => hash((S.me || "") + a.id) - hash((S.me || "") + b.id));
+    return S.recipes.filter(r => !(r.id in mine) && fitsMode(r, mode)).sort((a, b) => hash((S.me || "") + a.id) - hash((S.me || "") + b.id));
   }
   function verdict(r) {
     const yes = [], no = [];
@@ -493,7 +512,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     const ready = S.loaded && !S.error && S.me;
     document.getElementById("nav").hidden = !ready;
     if (!ready) return;
-    const n = deck().length;
+    const n = deck("main").length;
     for (const tab of TABS) {
       const b = h("button", { type: "button", "aria-current": S.tab === tab.id ? "page" : null, onclick: () => go(tab.id) },
         h("span", { class: "ic", "aria-hidden": "true", text: tab.ic }), tab.label);
@@ -533,7 +552,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     S.votes = { ...S.votes, [S.me]: {} }; undoStack.length = 0;
     call("reset_votes", { p_member: S.me }).catch(() => {}); toast("Deine Swipes sind zurückgesetzt."); go("swipe");
   }
-  const savePlan = () => call("set_kv", { p_k: "plan", p_v: { days: { ...S.plan.days } } }).catch(() => {});
+  const savePlan = () => call("set_kv", { p_k: "plan", p_v: { days: { ...S.plan.days }, extras: { ...(S.plan.extras || {}) } } }).catch(() => {});
   const saveShop = () => call("set_kv", { p_k: "shop", p_v: { checked: { ...S.shop.checked }, extra: [...S.shop.extra], hidden: { ...(S.shop.hidden || {}) }, notes: { ...(S.shop.notes || {}) } } }).catch(() => {});
 
   // ---------- Ansichten ----------
@@ -585,6 +604,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   function recipeMeta(r) {
     return h("div", { class: "meta" },
       r.minutes ? h("span", { class: "chip time", text: "⏱ " + r.minutes + " min" }) : null,
+      catOf(r) !== "main" ? h("span", { class: "chip cat", text: CATS[catOf(r)].ic + " " + CATS[catOf(r)].label }) : null,
       (r.tags || []).slice(0, 4).map(t => h("span", { class: "chip", text: t })));
   }
 
@@ -593,13 +613,20 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       $view.append(h("div", { class: "note" }, h("strong", { text: "Noch keine Rezepte. " }), "Leg unter „Rezepte“ eure Lieblingsgerichte an."));
       return;
     }
-    const d = deck();
+    const mode = S.deckMode || "main";
+    $view.append(h("div", { class: "seg", role: "group", "aria-label": "Was swipen?" },
+      [["main", "🍽️ Essen"], ["treat", "🧁 Süßes & Snacks"]].map(([k, l]) => {
+        const n = deck(k).length;
+        return h("button", { type: "button", "aria-pressed": mode === k ? "true" : "false",
+          onclick: () => { S.deckMode = k; store.set("wew-deck", k); render(); } }, l, n ? h("span", { class: "seg-n", text: n }) : null);
+      })));
+    const d = deck(mode);
     const wrap = h("div", { class: "deck" });
     if (!d.length) {
-      const n = matches().length;
+      const n = matches().filter(r => fitsMode(r, mode)).length;
       wrap.append(h("div", { class: "done" },
-        h("div", { class: "big", text: "🎉" }),
-        h("h2", { text: "Alles geswipt!" }),
+        h("div", { class: "big", text: mode === "treat" ? "🧁" : "🎉" }),
+        h("h2", { text: mode === "treat" ? "Alles Süße geswipt!" : "Alles geswipt!" }),
         h("p", { class: "sub", text: n ? `Ihr habt ${n} gemeinsame Treffer.` : "Sobald ihr beide durch seid, erscheinen hier eure Treffer." }),
         h("div", { class: "bar" },
           h("button", { class: "btn primary", type: "button", onclick: () => go("matches"), text: "Treffer ansehen" }),
@@ -612,7 +639,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     const topEl = cardEl(top, true);
     wrap.append(topEl);
     $view.append(
-      h("div", { class: "progress", text: `Noch ${d.length} von ${S.recipes.length} Gerichten` }),
+      h("div", { class: "progress", text: `Noch ${d.length} von ${S.recipes.filter(r => fitsMode(r, mode)).length} ${mode === "treat" ? "süßen Sachen & Snacks" : "Gerichten"}` }),
       wrap,
       h("div", { class: "actions" },
         h("button", { class: "round small", type: "button", title: "Letzte Entscheidung zurücknehmen", "aria-label": "Rückgängig", disabled: !undoStack.length, onclick: undoLast, text: "↺" }),
@@ -668,7 +695,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   });
 
   function viewMatches() {
-    const ms = matches(), w = waiting().filter(r => !ms.includes(r));
+    const all = matches(), ms = all.filter(isMainR), sweets = all.filter(r => !isMainR(r)), w = waiting().filter(r => !all.includes(r));
     $view.append(h("div", {}, h("h2", { text: "Eure Treffer" }),
       h("p", { class: "sub", text: "Gerichte, auf die ihr beide Lust habt. Daraus wird der Wochenplan." })));
     if (S.members.length < 2) $view.append(h("div", { class: "note" }, h("strong", { text: "Noch fehlt die zweite Person. " }),
@@ -676,7 +703,9 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     if (ms.length) {
       $view.append(h("div", { class: "list" }, ms.map(r => matchRow(r, true))),
         h("div", { class: "bar" }, h("button", { class: "btn primary", type: "button", onclick: () => { autoFill(); go("week"); }, text: "Woche damit füllen" })));
-    } else if (S.members.length >= 2) $view.append(h("div", { class: "note", text: "Noch keine gemeinsamen Treffer. Swipt weiter oder legt neue Rezepte an." }));
+    } else if (S.members.length >= 2) $view.append(h("div", { class: "note", text: "Noch keine gemeinsamen Treffer bei den Hauptgerichten. Swipt weiter oder legt neue Rezepte an." }));
+    if (sweets.length) $view.append(h("p", { class: "section-label", text: "🧁 Süßes & Snacks – fürs Wochenende" }),
+      h("div", { class: "list" }, sweets.map(r => matchRow(r, true))));
     if (w.length) $view.append(h("p", { class: "section-label", text: "Du hast Lust, das Gegenüber hat noch nicht entschieden" }),
       h("div", { class: "list" }, w.map(r => matchRow(r, false))));
     $view.append(h("div", { class: "bar" }, h("button", { class: "btn ghost", type: "button", onclick: resetMine, text: "Meine Swipes zurücksetzen" })));
@@ -696,22 +725,26 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     return DAYS.map((_, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); return d; });
   }
   function autoFill() {
-    const ms = matches(); if (!ms.length) { toast("Erst braucht ihr gemeinsame Treffer."); return; }
+    const ms = matches().filter(isMainR); if (!ms.length) { toast("Erst braucht ihr gemeinsame Treffer bei den Hauptgerichten."); return; }
     const used = new Set(Object.values(S.plan.days).filter(Boolean));
     let pool = ms.filter(r => !used.has(r.id)).sort(() => Math.random() - .5);
     const days = { ...S.plan.days }; let n = 0;
     for (const [k] of DAYS) { if (days[k]) continue; if (!pool.length) pool = ms.slice().sort(() => Math.random() - .5); days[k] = pool.shift().id; n++; }
-    S.plan = { days }; savePlan(); toast(n ? `${n} Tage gefüllt.` : "Die Woche ist schon voll.");
+    S.plan = { ...S.plan, days }; savePlan(); toast(n ? `${n} Tage gefüllt.` : "Die Woche ist schon voll.");
   }
   function viewWeek() {
     const dates = weekDates(); const today = new Date().toDateString();
     $view.append(h("div", {}, h("h2", { text: "Diese Woche" }), h("p", { class: "sub", text: "Tippe einen Tag an, um ein Gericht auszuwählen." })));
     $view.append(h("div", { class: "list" }, DAYS.map(([k, label], i) => {
-      const r = byId(S.plan.days[k]);
-      return h("button", { type: "button", class: "day" + (dates[i].toDateString() === today ? " today" : ""), onclick: () => pickFor(k, label) },
-        h("div", { class: "dn" }, label, h("small", { text: dates[i].getDate() + "." + (dates[i].getMonth() + 1) + "." })),
-        h("div", { class: "dish" + (r ? "" : " empty") }, r ? (r.emoji || "🍽️") + "  " + r.name : "Noch offen"),
-        r && r.minutes ? h("span", { class: "chip", text: r.minutes + " min" }) : h("span", { class: "chip", text: "＋" }));
+      const r = byId(S.plan.days[k]), x = byId((S.plan.extras || {})[k]);
+      return h("div", { class: "day-wrap" },
+        h("button", { type: "button", class: "day" + (dates[i].toDateString() === today ? " today" : ""), onclick: () => pickFor(k, label, "main") },
+          h("div", { class: "dn" }, label, h("small", { text: dates[i].getDate() + "." + (dates[i].getMonth() + 1) + "." })),
+          h("div", { class: "dish" + (r ? "" : " empty") }, r ? (r.emoji || "🍽️") + "  " + r.name : "Noch offen"),
+          r && r.minutes ? h("span", { class: "chip", text: r.minutes + " min" }) : h("span", { class: "chip", text: "＋" })),
+        h("div", { class: "day-extra" }, x
+          ? h("button", { type: "button", class: "extra-chip", onclick: () => pickFor(k, label, "treat") }, (x.emoji || "🧁") + " " + x.name)
+          : h("button", { type: "button", class: "extra-add", onclick: () => pickFor(k, label, "treat"), text: "＋ Süßes / Snack" })));
     })));
     $view.append(h("div", { class: "bar" },
       h("button", { class: "btn primary", type: "button", onclick: () => { autoFill(); render(); }, text: "Leere Tage mit Treffern füllen" }),
@@ -720,20 +753,23 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   let clearArmed = false;
   function clearWeek(e) {
     if (!clearArmed) { clearArmed = true; e.target.textContent = "Wirklich leeren?"; setTimeout(() => { clearArmed = false; if (S.tab === "week") render(); }, 3000); return; }
-    clearArmed = false; S.plan = { days: {} }; S.shop = { checked: {}, extra: S.shop.extra, hidden: {}, notes: {} }; savePlan(); saveShop(); render(); toast("Woche geleert.");
+    clearArmed = false; S.plan = { days: {}, extras: {} }; S.shop = { checked: {}, extra: S.shop.extra, hidden: {}, notes: {} }; savePlan(); saveShop(); render(); toast("Woche geleert.");
   }
-  function pickFor(dayKey, label) {
-    const ms = matches(); const others = S.recipes.filter(r => !ms.includes(r)).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  function pickFor(dayKey, label, mode) {
+    mode = mode || "main";
+    const slot = mode === "treat" ? "extras" : "days", cur = (S.plan[slot] || {})[dayKey];
+    const ms = matches().filter(r => fitsMode(r, mode));
+    const others = S.recipes.filter(r => fitsMode(r, mode) && !ms.includes(r)).sort((a, b) => a.name.localeCompare(b.name, "de"));
     const close = () => bg.remove();
-    const choose = id => { const days = { ...S.plan.days }; if (id) days[dayKey] = id; else delete days[dayKey]; S.plan = { days }; savePlan(); close(); render(); };
+    const choose = id => { const m = { ...(S.plan[slot] || {}) }; if (id) m[dayKey] = id; else delete m[dayKey]; S.plan = { ...S.plan, [slot]: m }; savePlan(); close(); render(); };
     const opt = r => h("button", { type: "button", class: "row" + (ms.includes(r) ? " match" : ""), onclick: () => choose(r.id) },
       emBox(r), h("div", { class: "txt" }, h("div", { class: "name", text: r.name }), h("div", { class: "small", text: r.minutes ? r.minutes + " min" : "" })));
     const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": "Gericht für " + label },
-      h("div", { class: "bar", style: "justify-content:space-between" }, h("h2", { text: "Was gibt's am " + label + "?" }),
+      h("div", { class: "bar", style: "justify-content:space-between" }, h("h2", { text: mode === "treat" ? "Was Süßes am " + label + "?" : "Was gibt's am " + label + "?" }),
         h("button", { class: "icon-btn", type: "button", "aria-label": "Schließen", onclick: close, text: "✕" })),
       ms.length ? [h("p", { class: "section-label", text: "Eure Treffer" }), h("div", { class: "list" }, ms.map(opt))] : h("div", { class: "note", text: "Noch keine Treffer. Ihr könnt trotzdem frei wählen." }),
       others.length ? [h("p", { class: "section-label", text: "Alle anderen Rezepte" }), h("div", { class: "list" }, others.map(opt))] : null,
-      S.plan.days[dayKey] ? h("button", { class: "btn danger", type: "button", onclick: () => choose(null), text: "Tag leeren" }) : null);
+      cur ? h("button", { class: "btn danger", type: "button", onclick: () => choose(null), text: mode === "treat" ? "Süßes entfernen" : "Tag leeren" }) : null);
     const bg = h("div", { class: "sheet-bg", onclick: e => { if (e.target === bg) close(); } }, sheet);
     bg.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
     document.body.append(bg); sheet.querySelector("button").focus();
@@ -779,7 +815,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   function shopItems() {
     const map = new Map();
     for (const [k, label] of DAYS) {
-      const r = byId(S.plan.days[k]); if (!r) continue;
+      for (const r of [byId(S.plan.days[k]), byId((S.plan.extras || {})[k])].filter(Boolean))
       for (const raw of r.ingredients || []) {
         if (!raw || !raw.trim()) continue;
         const p = parseIngredient(raw), key = nameKey(p.name); if (!key) continue;
@@ -935,6 +971,12 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       h("summary", { class: "btn", style: "display:inline-block;list-style:none", text: "＋ Neues Rezept" }), h("div", { style: "height:10px" }), form));
 
     // Filter: alle / meine Favoriten / die des Gegenübers / gemeinsame
+    const C = S.recipeCat || "all";
+    const catBtns = [["all", "Alle"], ...Object.entries(CATS).map(([k, c]) => [k, c.ic + " " + c.plural])];
+    $view.append(h("div", { class: "chips-filter", role: "group", "aria-label": "Nach Kategorie filtern" }, catBtns.map(([k, label]) => {
+      const n = k === "all" ? S.recipes.length : S.recipes.filter(r => catOf(r) === k).length;
+      return h("button", { type: "button", "aria-pressed": C === k ? "true" : "false", onclick: () => { S.recipeCat = k; render(); }, text: `${label} (${n})` });
+    })));
     const F = S.recipeFilter || "all";
     const other = S.members.find(x => x.id !== S.me);
     const filters = [["all", "Alle"], ["mine", "❤️ Meine"]];
@@ -943,6 +985,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     $view.append(h("div", { class: "chips-filter", role: "group", "aria-label": "Rezepte filtern" }, filters.map(([k, label]) =>
       h("button", { type: "button", "aria-pressed": F === k ? "true" : "false", onclick: () => { S.recipeFilter = k; render(); }, text: label }))));
     const keep = r => { const f = favsOf(r);
+      if (C !== "all" && catOf(r) !== C) return false;
       if (F === "mine") return f.includes(S.me);
       if (F === "other") return !!other && f.includes(other.id);
       if (F === "both") return f.length >= 2;
