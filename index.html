@@ -146,6 +146,29 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   padding: 18px max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 12px }
 .sheet .row { cursor: pointer; text-align: left; width: 100%; font: inherit }
 .sheet .row:hover { border-color: var(--accent) }
+.field textarea.tall { min-height: 150px }
+.row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; margin: 0; text-align: left; font: inherit; color: inherit; cursor: pointer }
+.row-open:hover .name { color: var(--accent) }
+.fav-badge { display: flex; align-items: center; gap: 4px; font-size: 13px; flex: none }
+.chips-filter { display: flex; flex-wrap: wrap; gap: 6px }
+.chips-filter button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--muted) }
+.chips-filter button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
+.sheet.rc { max-height: 92vh; gap: 14px }
+.rc-photo { position: relative; margin: -18px calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+  height: 230px; flex: none; display: grid; place-items: center; font-size: 96px; background: var(--sunk); border-radius: 22px 22px 0 0; overflow: hidden }
+.rc-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.rc-close { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 16px }
+.rc-title { font-size: 26px; line-height: 1.15 }
+.rc-sec { font-family: var(--display); font-weight: 800; font-size: 17px; margin: 6px 0 0 }
+.rc-ingr { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px }
+.rc-ingr li { padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere }
+.rc-steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 12px }
+.rc-steps li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: start; line-height: 1.5 }
+.rc-steps li::before { content: counter(s); width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums }
+.rc-actions { padding-top: 4px; border-top: 1px solid var(--line) }
+.fav-btn[aria-pressed="true"] { border-color: var(--no); color: var(--no); background: color-mix(in srgb, var(--no) 12%, var(--surface)) }
+.fav-who { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px }
 .toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg);
   padding: 10px 16px; border-radius: 12px; font-weight: 600; z-index: 60; max-width: calc(100% - 32px); text-align: center }
 .status { font-size: 12.5px; color: var(--muted); text-align: center }
@@ -307,6 +330,112 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       if (!r.ok) throw new Error(await r.text());
       return path;
     } catch (e) { toast("Foto-Upload hat nicht geklappt. JPG oder PNG unter 5 MB nehmen."); return null; }
+  }
+
+  // ---------- Rezeptkarte, Favoriten, Bearbeiten ----------
+  const favsOf = r => Array.isArray(r.favs) ? r.favs.filter(id => member(id)) : [];
+  const recipeData = r => { const d = { ...r }; delete d.id; return d; };
+  const saveRecipe = (id, data) => call("upsert_recipe", { p_id: id, p_data: data });
+  function favText(f) {
+    if (!f.length) return "";
+    if (f.length >= 2) return "Favorit von euch beiden";
+    return f[0] === S.me ? "Dein Favorit" : "Favorit von " + ((member(f[0]) || {}).name || "deinem Gegenüber");
+  }
+  function favBadge(r) {
+    const f = favsOf(r); if (!f.length) return null;
+    return h("div", { class: "fav-badge", title: favText(f), "aria-label": favText(f) }, h("span", { "aria-hidden": "true", text: "❤️" }), h("div", { class: "faces" }, f.map(face)));
+  }
+  function toggleFav(r) {
+    if (!S.me) return;
+    const f = favsOf(r), on = !f.includes(S.me);
+    const upd = { ...r, favs: on ? [...f, S.me] : f.filter(x => x !== S.me) };
+    S.recipes = S.recipes.map(x => x.id === r.id ? upd : x);
+    saveRecipe(r.id, recipeData(upd)).catch(() => {});
+    toast(on ? "❤️ Als Favorit markiert" : "Favorit entfernt");
+  }
+  let openSheet = null;
+  function closeSheet() { if (openSheet) { openSheet.remove(); openSheet = null; } }
+  function sheetWrap(content, label, cls) {
+    closeSheet();
+    const sheet = h("div", { class: "sheet " + (cls || ""), role: "dialog", "aria-modal": "true", "aria-label": label }, content);
+    const bg = h("div", { class: "sheet-bg", onclick: e => { if (e.target === bg) closeSheet(); } }, sheet);
+    bg.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+    document.body.append(bg); openSheet = bg;
+    const first = sheet.querySelector("button"); if (first) first.focus({ preventScroll: true });
+    return sheet;
+  }
+  function openRecipe(id) {
+    const r = byId(id); if (!r) return;
+    const u = photoUrl(r), f = favsOf(r), mine = f.includes(S.me);
+    const steps = Array.isArray(r.steps) ? r.steps : [];
+    sheetWrap([
+      h("div", { class: "rc-photo" }, u ? h("img", { src: u, alt: "" }) : (r.emoji || "🍽️"),
+        h("button", { class: "rc-close", type: "button", "aria-label": "Schließen", onclick: closeSheet, text: "✕" })),
+      h("h2", { class: "rc-title", text: r.name }),
+      recipeMeta(r),
+      h("div", { class: "bar" },
+        h("button", { class: "btn fav-btn", type: "button", "aria-pressed": mine ? "true" : "false",
+          onclick: () => { toggleFav(r); openRecipe(id); render(); }, text: mine ? "❤️ Mein Favorit" : "🤍 Als Favorit merken" }),
+        f.length ? h("div", { class: "fav-who" }, h("div", { class: "faces" }, f.map(face)), favText(f)) : null),
+      h("h3", { class: "rc-sec", text: "Zutaten" }),
+      (r.ingredients || []).length ? h("ul", { class: "rc-ingr" }, r.ingredients.map(x => h("li", { text: x })))
+        : h("p", { class: "sub", text: "Keine Zutaten eingetragen." }),
+      h("h3", { class: "rc-sec", text: "Zubereitung" }),
+      steps.length ? h("ol", { class: "rc-steps" }, steps.map(x => h("li", {}, h("span", { text: x }))))
+        : h("p", { class: "sub", text: "Noch keine Zubereitung eingetragen. Tippe auf „Bearbeiten“, um Schritte hinzuzufügen." }),
+      h("div", { class: "bar rc-actions" },
+        h("button", { class: "btn", type: "button", onclick: () => editRecipe(id), text: "✏️ Bearbeiten" }),
+        h("button", { class: "btn ghost", type: "button", onclick: closeSheet, text: "Schließen" })),
+    ], r.name, "rc");
+  }
+  function recipeForm(existing, D, onSaved) {
+    const pre = existing ? "e-" : "r-";
+    const f = (id, label, el, cls) => h("div", { class: "field " + (cls || "") }, h("label", { for: pre + id, text: label }), el);
+    const bind = (el, key) => { if (D[key] != null) el.value = D[key]; el.addEventListener("input", () => { D[key] = el.value; }); return el; };
+    const em = bind(h("input", { id: pre + "emoji", maxlength: "4" }), "emoji");
+    const nm = bind(h("input", { id: pre + "name", placeholder: "z. B. Omas Linseneintopf", required: true, maxlength: "80" }), "name");
+    const mn = bind(h("input", { id: pre + "min", type: "number", min: "1", max: "600", placeholder: "30", inputmode: "numeric" }), "min");
+    const tg = bind(h("input", { id: pre + "tags", placeholder: "schnell, würzig" }), "tags");
+    const ig = bind(h("textarea", { id: pre + "ingr", placeholder: "500 g Nudeln\n1 Dose Tomaten\nHefeflocken" }), "ingr");
+    const st = bind(h("textarea", { id: pre + "steps", class: "tall", placeholder: "Nudeln in Salzwasser kochen.\nSoße anbraten.\nAlles mischen und servieren." }), "steps");
+    const phText = () => D.file ? "Foto: " + D.file.name : (existing && existing.photo ? "Foto ersetzen (optional)" : "Foto (optional)");
+    const phLabel = h("label", { for: pre + "photo", text: phText() });
+    const ph = h("input", { id: pre + "photo", type: "file", accept: "image/*", onchange: e => { D.file = e.target.files[0] || null; phLabel.textContent = phText(); } });
+    const lines = s => (s || "").split("\n").map(x => x.trim()).filter(Boolean);
+    let busy = false;
+    return h("form", { class: "add", onsubmit: async e => {
+      e.preventDefault(); const name = (D.name || "").trim(); if (!name || busy) return;
+      busy = true; const btn = e.submitter; const label = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; btn.textContent = "Speichere …"; }
+      const photo = D.file ? await uploadPhoto(D.file) : null;
+      const id = existing ? existing.id : "r" + rid();
+      const base = existing ? recipeData(byId(existing.id) || existing) : { addedBy: S.me || null };
+      const data = { ...base, name, emoji: (D.emoji || "").trim() || "🍽️", minutes: parseInt(D.min, 10) || null,
+        tags: (D.tags || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 8),
+        ingredients: lines(D.ingr).slice(0, 60), steps: lines(D.steps).slice(0, 40) };
+      if (photo) data.photo = photo;
+      try { await saveRecipe(id, data); }
+      catch (err) { busy = false; if (btn) { btn.disabled = false; btn.textContent = label; } return; }
+      S.recipes = existing ? S.recipes.map(x => x.id === id ? { id, ...data } : x) : [...S.recipes, { id, ...data }];
+      onSaved(id, name);
+    } },
+      h("div", { class: "grid2" }, f("emoji", "Emoji", em), f("name", "Name", nm), f("min", "Minuten", mn, "f-min")),
+      h("div", { class: "field" }, phLabel, ph),
+      f("tags", "Schlagworte (mit Komma)", tg),
+      f("ingr", "Zutaten (eine pro Zeile)", ig),
+      f("steps", "Zubereitung (ein Schritt pro Zeile)", st),
+      h("div", { class: "bar" }, h("button", { class: "btn primary", type: "submit", text: existing ? "Speichern" : "Rezept hinzufügen" }),
+        existing ? h("button", { class: "btn ghost", type: "button", onclick: () => openRecipe(existing.id), text: "Abbrechen" }) : null));
+  }
+  function editRecipe(id) {
+    const r = byId(id); if (!r) return;
+    const D = { emoji: r.emoji || "", name: r.name, min: r.minutes ? String(r.minutes) : "", tags: (r.tags || []).join(", "),
+      ingr: (r.ingredients || []).join("\n"), steps: (r.steps || []).join("\n"), file: null };
+    sheetWrap([
+      h("div", { class: "bar", style: "justify-content:space-between" }, h("h2", { text: "Rezept bearbeiten" }),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Schließen", onclick: closeSheet, text: "✕" })),
+      recipeForm(r, D, rid2 => { toast("Gespeichert."); openRecipe(rid2); render(); }),
+    ], "Rezept bearbeiten");
   }
 
   // ---------- abgeleitete Daten ----------
@@ -494,18 +623,19 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     setTimeout(() => vote(r.id, dir), reduce ? 0 : 230);
   }
   function attachDrag(el, r) {
-    let sx = 0, sy = 0, dx = 0, active = false, id = null;
+    let sx = 0, sy = 0, dx = 0, dyAbs = 0, active = false, id = null;
     const yes = el.querySelector(".stamp.yes"), no = el.querySelector(".stamp.no");
     el.addEventListener("pointerdown", e => { active = true; id = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; el.setPointerCapture(id); el.style.transition = "none"; el.style.cursor = "grabbing"; });
     el.addEventListener("pointermove", e => {
       if (!active || e.pointerId !== id) return;
-      dx = e.clientX - sx; const dy = (e.clientY - sy) * .25;
+      dx = e.clientX - sx; dyAbs = Math.max(dyAbs, Math.abs(e.clientY - sy)); const dy = (e.clientY - sy) * .25;
       el.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
       yes.style.opacity = Math.max(0, Math.min(1, dx / 100)); no.style.opacity = Math.max(0, Math.min(1, -dx / 100));
     });
     const end = e => {
       if (!active || e.pointerId !== id) return; active = false; el.style.cursor = "";
       if (Math.abs(dx) > 100) fling(el, r, dx > 0 ? 1 : -1);
+      else if (Math.abs(dx) < 6 && dyAbs < 6 && e.type === "pointerup") { el.style.transform = ""; openRecipe(r.id); }
       else { el.style.transition = "transform .2s"; el.style.transform = ""; yes.style.opacity = 0; no.style.opacity = 0; }
     };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
@@ -532,10 +662,12 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   }
   function matchRow(r, ok) {
     const v = verdict(r);
-    return h("div", { class: "row" + (ok ? " match" : "") }, emBox(r),
-      h("div", { class: "txt" }, h("div", { class: "name", text: r.name }),
-        h("div", { class: "small", text: [r.minutes ? r.minutes + " min" : "", ...(r.tags || []).slice(0, 2)].filter(Boolean).join(" · ") })),
-      h("div", { class: "faces" }, v.yes.map(face)));
+    return h("div", { class: "row" + (ok ? " match" : "") },
+      h("button", { type: "button", class: "row-open", onclick: () => openRecipe(r.id), "aria-label": r.name + " öffnen" }, emBox(r),
+        h("div", { class: "txt" }, h("div", { class: "name", text: r.name }),
+          h("div", { class: "small", text: [r.minutes ? r.minutes + " min" : "", ...(r.tags || []).slice(0, 2)].filter(Boolean).join(" · ") }))),
+      favBadge(r),
+      h("div", { class: "faces", title: "Haben Lust" }, v.yes.map(face)));
   }
 
   function weekDates() {
@@ -628,57 +760,39 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   function viewRecipes() {
     $view.append(h("div", {}, h("h2", { text: "Rezepte" }),
       h("p", { class: "sub", text: `${S.recipes.length} Gerichte in eurer Sammlung. Neue landen bei euch beiden im Swipe-Stapel.` })));
-    const f = (id, label, el, cls) => h("div", { class: "field " + (cls || "") }, h("label", { for: id, text: label }), el);
-    const D = S.draft;
-    const bind = (el, key) => { if (D[key] != null) el.value = D[key]; el.addEventListener("input", () => { D[key] = el.value; }); return el; };
-    const em = bind(h("input", { id: "r-emoji", maxlength: "4" }), "emoji");
-    const nm = bind(h("input", { id: "r-name", placeholder: "z. B. Omas Linseneintopf", required: true, maxlength: "80" }), "name");
-    const mn = bind(h("input", { id: "r-min", type: "number", min: "1", max: "600", placeholder: "30", inputmode: "numeric" }), "min");
-    const tg = bind(h("input", { id: "r-tags", placeholder: "schnell, würzig" }), "tags");
-    const ig = bind(h("textarea", { id: "r-ingr", placeholder: "500 g Nudeln\n1 Dose Tomaten\nHefeflocken" }), "ingr");
-    const phLabel = h("label", { for: "r-photo", text: S.draftFile ? "Foto: " + S.draftFile.name : "Foto (optional)" });
-    const ph = h("input", { id: "r-photo", type: "file", accept: "image/*", onchange: e => {
-      S.draftFile = e.target.files[0] || null; phLabel.textContent = S.draftFile ? "Foto: " + S.draftFile.name : "Foto (optional)"; } });
-    const form = h("form", { class: "add", onsubmit: async e => {
-      e.preventDefault(); const name = (D.name || "").trim(); if (!name || S.saving) return;
-      S.saving = true; if (e.submitter) { e.submitter.disabled = true; e.submitter.textContent = "Speichere …"; }
-      const photo = S.draftFile ? await uploadPhoto(S.draftFile) : null;
-      const id = "r" + rid();
-      const rec = { name, emoji: (D.emoji || "").trim() || "🍽️", minutes: parseInt(D.min, 10) || null,
-        tags: (D.tags || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 6),
-        ingredients: (D.ingr || "").split("\n").map(s => s.trim()).filter(Boolean).slice(0, 40), addedBy: S.me || null };
-      if (photo) rec.photo = photo;
-      S.saving = false;
-      try { await call("upsert_recipe", { p_id: id, p_data: rec }); } catch (err) { render(); return; }
-      S.recipes = [...S.recipes, { id, ...rec }];
-      S.draft = { emoji: "🥗" }; S.draftFile = null; S.formOpen = false;
+    const form = recipeForm(null, S.draft, (id, name) => {
+      S.draft = { emoji: "🥗" }; S.formOpen = false;
       toast("„" + name + "“ ist im Stapel."); render();
-    } },
-      h("div", { class: "grid2" }, f("r-emoji", "Emoji", em), f("r-name", "Name", nm), f("r-min", "Minuten", mn, "f-min")),
-      h("div", { class: "field" }, phLabel, ph),
-      f("r-tags", "Schlagworte (mit Komma)", tg),
-      f("r-ingr", "Zutaten (eine pro Zeile)", ig),
-      h("div", { class: "bar" }, h("button", { class: "btn primary", type: "submit", disabled: S.saving, text: S.saving ? "Speichere …" : "Rezept hinzufügen" })));
+    });
     $view.append(h("details", { open: S.formOpen, ontoggle: e => { S.formOpen = e.target.open; } },
       h("summary", { class: "btn", style: "display:inline-block;list-style:none", text: "＋ Neues Rezept" }), h("div", { style: "height:10px" }), form));
 
-    const list = S.recipes.slice().sort((a, b) => a.name.localeCompare(b.name, "de"));
+    // Filter: alle / meine Favoriten / die des Gegenübers / gemeinsame
+    const F = S.recipeFilter || "all";
+    const other = S.members.find(x => x.id !== S.me);
+    const filters = [["all", "Alle"], ["mine", "❤️ Meine"]];
+    if (other) filters.push(["other", "❤️ " + other.name]);
+    filters.push(["both", "💞 Unsere"]);
+    $view.append(h("div", { class: "chips-filter", role: "group", "aria-label": "Rezepte filtern" }, filters.map(([k, label]) =>
+      h("button", { type: "button", "aria-pressed": F === k ? "true" : "false", onclick: () => { S.recipeFilter = k; render(); }, text: label }))));
+    const keep = r => { const f = favsOf(r);
+      if (F === "mine") return f.includes(S.me);
+      if (F === "other") return !!other && f.includes(other.id);
+      if (F === "both") return f.length >= 2;
+      return true; };
+    const list = S.recipes.filter(keep).sort((a, b) => a.name.localeCompare(b.name, "de"));
+    if (!list.length) $view.append(h("div", { class: "note", text: F === "all" ? "Noch keine Rezepte." : "Hier ist noch nichts. Öffne ein Rezept und tippe auf ❤️." }));
     $view.append(h("div", { class: "list" }, list.map(r => {
       let armed = false;
-      const pick = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async e => {
-        const path = await uploadPhoto(e.target.files[0]); if (!path) return;
-        const data = { ...r, photo: path }; delete data.id;
-        try { await call("upsert_recipe", { p_id: r.id, p_data: data }); } catch (err) { return; }
-        S.recipes = S.recipes.map(x => x.id === r.id ? { ...x, photo: path } : x); toast("Foto gespeichert."); render();
-      } });
-      const cam = h("button", { class: "icon-btn", type: "button", "aria-label": "Foto für " + r.name, title: r.photo ? "Foto ersetzen" : "Foto hinzufügen", text: "📷", onclick: () => pick.click() });
       const del = h("button", { class: "icon-btn", type: "button", "aria-label": r.name + " löschen", text: "🗑", onclick: () => {
         if (!armed) { armed = true; del.textContent = "Löschen?"; del.style.color = "var(--no)"; setTimeout(() => { armed = false; del.textContent = "🗑"; del.style.color = ""; }, 3000); return; }
         S.recipes = S.recipes.filter(x => x.id !== r.id); call("delete_recipe", { p_id: r.id }).catch(() => {});
         toast("„" + r.name + "“ gelöscht."); render(); } });
-      return h("div", { class: "row" }, emBox(r),
-        h("div", { class: "txt" }, h("div", { class: "name", text: r.name }),
-          h("div", { class: "small", text: [r.minutes ? r.minutes + " min" : "", ...(r.tags || [])].filter(Boolean).join(" · ") })), pick, cam, del);
+      return h("div", { class: "row" },
+        h("button", { type: "button", class: "row-open", onclick: () => openRecipe(r.id), "aria-label": r.name + " öffnen" }, emBox(r),
+          h("div", { class: "txt" }, h("div", { class: "name", text: r.name }),
+            h("div", { class: "small", text: [r.minutes ? r.minutes + " min" : "", ...(r.tags || [])].filter(Boolean).join(" · ") }))),
+        favBadge(r), del);
     })));
 
     // Haushalt
