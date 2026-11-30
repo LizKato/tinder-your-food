@@ -1,0 +1,13 @@
+{
+  "name": "Was essen wir?",
+  "short_name": "Was essen wir?",
+  "start_url": "./#swipe",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF2EA",
+  "theme_color": "#2D6A3E",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
