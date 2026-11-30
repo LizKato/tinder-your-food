@@ -40,6 +40,7 @@ img { max-width: 100% }
 button, input, textarea, select { font: inherit; color: inherit }
 button { cursor: pointer }
 :focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px }
+#view { display: flex; flex-direction: column; gap: 14px }
 .app { max-width: 540px; margin: 0 auto; padding-block: 18px 110px; display: flex; flex-direction: column; gap: 18px }
 
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px }
@@ -131,6 +132,10 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--s
 .shop-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer }
 .shop-title { font-weight: 600; overflow-wrap: anywhere }
 .shop-brand { font-size: 12px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); padding: 1px 8px; border-radius: 999px }
+.shop-actions { display: flex; margin: 6px 0 10px }
+.shop-actions .btn { padding: 11px 16px }
+#view .list + .status { margin-top: 10px }
+#view > .list { margin-top: 4px }
 .shop-add { display: grid; grid-template-columns: 120px 1fr auto; gap: 8px }
 .shop-add input { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px }
 .shop-add .span2 { grid-column: span 2 }
@@ -870,6 +875,29 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
           h("button", { class: "btn ghost danger", type: "button", onclick: () => { closeSheet(); removeShopItem(it); }, text: "🗑 Löschen" }))),
     ], "Eintrag bearbeiten");
   }
+  function addShopItem() {
+    const field = (id, label, el, cls) => h("div", { class: "field " + (cls || "") }, h("label", { for: id, text: label }), el);
+    const qty = h("input", { id: "na-qty", placeholder: "z. B. 400 ml", maxlength: "30" });
+    const name = h("input", { id: "na-name", placeholder: "z. B. Dosentomaten", required: true, maxlength: "80" });
+    const brand = h("input", { id: "na-brand", placeholder: "z. B. Mutti, Bio, passiert", maxlength: "60" });
+    const sheet = sheetWrap([
+      h("div", { class: "bar", style: "justify-content:space-between;flex-wrap:nowrap" }, h("h2", { text: "Lebensmittel hinzufügen" }),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Schließen", onclick: closeSheet, text: "✕" })),
+      h("form", { class: "add", onsubmit: e => {
+        e.preventDefault(); const nm = name.value.trim(); if (!nm) { name.focus(); return; }
+        S.shop = { ...S.shop, extra: [{ id: rid(), name: nm, qty: qty.value.trim(), brand: brand.value.trim() }, ...S.shop.extra] };
+        saveShop(); render(); toast("„" + nm + "“ steht auf der Liste.");
+        if (e.submitter && e.submitter.dataset.more) { qty.value = ""; name.value = ""; brand.value = ""; qty.focus(); } else closeSheet();
+      } },
+        h("div", { class: "grid-shop" }, field("na-qty", "Menge", qty), field("na-name", "Lebensmittel", name)),
+        field("na-brand", "Marke / Spezifikation (optional)", brand),
+        h("div", { class: "bar" },
+          h("button", { class: "btn primary", type: "submit", text: "Hinzufügen" }),
+          h("button", { class: "btn", type: "submit", "data-more": "1", text: "Hinzufügen & weiter" }),
+          h("button", { class: "btn ghost", type: "button", onclick: closeSheet, text: "Abbrechen" }))),
+    ], "Lebensmittel hinzufügen");
+    setTimeout(() => qty.focus(), 50);
+  }
   function viewShop() {
     const notes = S.shop.notes || {}, hidden = S.shop.hidden || {};
     const auto = shopItems().filter(it => !hidden[it.key]).map(it => {
@@ -883,17 +911,10 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     $view.append(h("div", {}, h("h2", { text: "Einkaufsliste" }),
       h("p", { class: "sub", text: "Kommt automatisch aus dem Wochenplan, gleiche Zutaten werden zusammengerechnet. Abhaken sehen beide." })));
 
-    const qI = h("input", { id: "x-qty", placeholder: "Menge", "aria-label": "Menge, z. B. 400 ml", maxlength: "30" });
-    const nI = h("input", { id: "x-name", class: "span2", placeholder: "Lebensmittel, z. B. Dosentomaten", "aria-label": "Lebensmittel", maxlength: "80" });
-    const bI = h("input", { id: "x-brand", class: "span2", placeholder: "Marke / Spezifikation (optional)", "aria-label": "Marke oder Spezifikation", maxlength: "60" });
-    $view.append(h("form", { class: "shop-add", onsubmit: e => {
-      e.preventDefault(); const nm = nI.value.trim(); if (!nm) { nI.focus(); return; }
-      S.shop = { ...S.shop, extra: [{ id: rid(), name: nm, qty: qI.value.trim(), brand: bI.value.trim() }, ...S.shop.extra] };
-      saveShop(); render(); toast("„" + nm + "“ steht auf der Liste.");
-      setTimeout(() => { const f = document.getElementById("x-qty"); if (f) f.focus(); }, 0);
-    } }, qI, nI, bI, h("button", { class: "btn primary", type: "submit", text: "Dazu" })));
+    $view.append(h("div", { class: "shop-actions" },
+      h("button", { class: "btn primary", type: "button", onclick: addShopItem, text: "＋ Lebensmittel hinzufügen" })));
 
-    if (!all.length) { $view.append(h("div", { class: "note", text: "Noch leer. Plant ein paar Tage unter „Woche“ oder tragt oben etwas ein." })); return; }
+    if (!all.length) { $view.append(h("div", { class: "note", text: "Noch leer. Plant ein paar Tage unter „Woche“ oder tippt auf „Lebensmittel hinzufügen“." })); return; }
     $view.append(h("div", { class: "list" }, all.map(shopRow)),
       h("p", { class: "status", text: "Tipp: Nach links wischen zum Löschen, antippen für Marke oder Menge." }));
     if (Object.keys(S.shop.checked).length) $view.append(h("div", { class: "bar" }, h("button", { class: "btn ghost", type: "button", onclick: () => {
