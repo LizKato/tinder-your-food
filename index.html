@@ -122,7 +122,21 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--s
 .day .dish.empty { color: var(--muted); font-style: italic }
 .day.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset }
 
-.shop-item { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; min-width: 0 }
+.swipe-wrap { position: relative; border-radius: 14px; overflow: hidden }
+.swipe-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 18px; background: var(--no); color: #fff; font-weight: 700; opacity: 0 }
+.swiping .swipe-bg { opacity: 1 }
+.shop-item { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; min-width: 0; touch-action: pan-y; user-select: none; -webkit-user-select: none }
+.shop-item.checked { background: var(--sunk); opacity: .55 }
+.shop-item.checked .shop-title { text-decoration: line-through; color: var(--muted) }
+.shop-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer }
+.shop-title { font-weight: 600; overflow-wrap: anywhere }
+.shop-brand { font-size: 12px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); padding: 1px 8px; border-radius: 999px }
+.shop-add { display: grid; grid-template-columns: 120px 1fr auto; gap: 8px }
+.shop-add input { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px }
+.shop-add .span2 { grid-column: span 2 }
+.grid-shop { display: grid; grid-template-columns: 130px 1fr; gap: 10px }
+.toast { display: flex; align-items: center; gap: 14px }
+.toast-btn { background: none; border: 0; padding: 0; color: var(--mustard); font-weight: 700 }
 .shop-item input { width: 20px; height: 20px; accent-color: var(--accent); margin-top: 1px; flex: none }
 .shop-item label { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .shop-item.checked label { text-decoration: line-through; color: var(--muted) }
@@ -217,7 +231,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
 
   const S = {
     tab: "swipe", loaded: false, error: null, household: null,
-    me: store.get("wew-me"), members: [], recipes: [], votes: {}, plan: { days: {} }, shop: { checked: {}, extra: [] },
+    me: store.get("wew-me"), members: [], recipes: [], votes: {}, plan: { days: {} }, shop: { checked: {}, extra: [], hidden: {}, notes: {} },
     draft: { emoji: "🥗" }, draftFile: null, formOpen: false, saving: false, lastJson: "", busy: 0,
   };
   const t0 = store.get("wew-tab"); if (TABS.some(x => x.id === t0)) S.tab = t0;
@@ -260,7 +274,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
       S.recipes = (st.recipes || []).filter(r => r && r.name);
       S.votes = st.votes || {};
       S.plan = { days: (st.kv && st.kv.plan && st.kv.plan.days) || {} };
-      const sh = (st.kv && st.kv.shop) || {}; S.shop = { checked: sh.checked || {}, extra: sh.extra || [] };
+      const sh = (st.kv && st.kv.shop) || {}; S.shop = { checked: sh.checked || {}, extra: sh.extra || [], hidden: sh.hidden || {}, notes: sh.notes || {} };
       if (S.me && !S.members.some(x => x.id === S.me)) { S.me = null; store.set("wew-me", null); }
       const a = document.activeElement;
       if (!a || !a.closest || !a.closest("input,textarea") || first) render(); else renderTabs();
@@ -288,10 +302,12 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   }
   const $view = document.getElementById("view");
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, action) {
     document.querySelectorAll(".toast").forEach(t => t.remove());
-    const t = h("div", { class: "toast", role: "status", text: msg }); document.body.append(t);
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 2400);
+    const t = h("div", { class: "toast", role: "status" }, h("span", { text: msg }),
+      action ? h("button", { type: "button", class: "toast-btn", onclick: () => { t.remove(); action.fn(); }, text: action.label }) : null);
+    document.body.append(t);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), action ? 5000 : 2400);
   }
   function setStatus(msg) { const s = document.getElementById("status"); s.textContent = msg || ""; s.hidden = !msg; }
   const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -513,7 +529,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     call("reset_votes", { p_member: S.me }).catch(() => {}); toast("Deine Swipes sind zurückgesetzt."); go("swipe");
   }
   const savePlan = () => call("set_kv", { p_k: "plan", p_v: { days: { ...S.plan.days } } }).catch(() => {});
-  const saveShop = () => call("set_kv", { p_k: "shop", p_v: { checked: { ...S.shop.checked }, extra: [...S.shop.extra] } }).catch(() => {});
+  const saveShop = () => call("set_kv", { p_k: "shop", p_v: { checked: { ...S.shop.checked }, extra: [...S.shop.extra], hidden: { ...(S.shop.hidden || {}) }, notes: { ...(S.shop.notes || {}) } } }).catch(() => {});
 
   // ---------- Ansichten ----------
   function render() {
@@ -699,7 +715,7 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
   let clearArmed = false;
   function clearWeek(e) {
     if (!clearArmed) { clearArmed = true; e.target.textContent = "Wirklich leeren?"; setTimeout(() => { clearArmed = false; if (S.tab === "week") render(); }, 3000); return; }
-    clearArmed = false; S.plan = { days: {} }; S.shop = { checked: {}, extra: S.shop.extra }; savePlan(); saveShop(); render(); toast("Woche geleert.");
+    clearArmed = false; S.plan = { days: {} }; S.shop = { checked: {}, extra: S.shop.extra, hidden: {}, notes: {} }; savePlan(); saveShop(); render(); toast("Woche geleert.");
   }
   function pickFor(dayKey, label) {
     const ms = matches(); const others = S.recipes.filter(r => !ms.includes(r)).sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -718,43 +734,173 @@ form.add, .panel { background: var(--surface); border: 1px solid var(--line); bo
     document.body.append(bg); sheet.querySelector("button").focus();
   }
 
+  // ---------- Einkaufsliste: Mengen erkennen und zusammenrechnen ----------
+  const FRAC = { "½": .5, "¼": .25, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3 };
+  const UNIT = { g: "g", gramm: "g", kg: "g", ml: "ml", l: "ml", liter: "ml", el: "EL", tl: "TL", prise: "Prise", prisen: "Prise",
+    dose: "Dose", dosen: "Dose", "pck.": "Pck.", pck: "Pck.", packung: "Pck.", packungen: "Pck.", bund: "Bund", zehe: "Zehe", zehen: "Zehe",
+    stange: "Stange", stangen: "Stange", becher: "Becher", glas: "Glas", "gläser": "Glas", "stück": "Stück", stk: "Stück", "stk.": "Stück",
+    scheibe: "Scheibe", scheiben: "Scheibe", tasse: "Tasse", tassen: "Tasse", cm: "cm", stiel: "Stiel", stiele: "Stiel", handvoll: "Handvoll" };
+  const FACTOR = { kg: 1000, l: 1000, liter: 1000 };
+  function num(s) {
+    s = s.replace(",", ".").replace(/\s/g, "");
+    const m = s.match(/^(\d*)([½¼¾⅓⅔])$/); if (m) return (m[1] ? +m[1] : 0) + FRAC[m[2]];
+    return parseFloat(s);
+  }
+  function parseIngredient(raw) {
+    const t = raw.trim().replace(/\s+/g, " ");
+    const m = t.match(/^(\d*\s?[½¼¾⅓⅔]|\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(.+)$/);
+    if (!m) return { qty: null, unit: "", name: t };
+    let qty = num(m[2] || m[1]), rest = m[3], unit = "";
+    const w = rest.match(/^([A-Za-zÄÖÜäöüß.]+)\s+(.+)$/);
+    if (w && UNIT[w[1].toLowerCase()]) { const u = w[1].toLowerCase(); unit = UNIT[u]; qty *= FACTOR[u] || 1; rest = w[2]; }
+    return { qty: isFinite(qty) ? qty : null, unit, name: rest };
+  }
+  function nameKey(name) {
+    const k = name.toLowerCase().replace(/so(ß|ss)e\b/g, "sauce").replace(/\([^)]*\)/g, "").split(",")[0].replace(/[^a-zäöüß0-9 -]/g, " ").replace(/\s+/g, " ").trim();
+    if (!k) return "";
+    const words = k.split(" "); let last = words.pop();
+    if (last.length > 5 && /(en|eln)$/.test(last)) last = last.slice(0, -1); // Zwiebeln → zwiebel, Karotten → karotte
+    words.push(last); return words.join(" ");
+  }
+  function fmtQty(q, unit) {
+    if (unit === "g" && q >= 1000) { q /= 1000; unit = "kg"; }
+    if (unit === "ml" && q >= 1000) { q /= 1000; unit = "l"; }
+    const n = Math.round(q * 100) / 100;
+    const s = n === 0.5 ? "½" : n === 0.25 ? "¼" : n.toLocaleString("de-DE", { maximumFractionDigits: 2 });
+    const PL = { Dose: "Dosen", Zehe: "Zehen", Stange: "Stangen", Scheibe: "Scheiben", Tasse: "Tassen", Glas: "Gläser", Prise: "Prisen", Stiel: "Stiele" };
+    if (n > 1 && PL[unit]) unit = PL[unit];
+    return unit ? s + " " + unit : s;
+  }
   function shopItems() {
     const map = new Map();
     for (const [k, label] of DAYS) {
       const r = byId(S.plan.days[k]); if (!r) continue;
       for (const raw of r.ingredients || []) {
-        const key = raw.trim().toLowerCase(); if (!key) continue;
-        if (!map.has(key)) map.set(key, { key, text: raw.trim(), from: [] });
-        map.get(key).from.push(label);
+        if (!raw || !raw.trim()) continue;
+        const p = parseIngredient(raw), key = nameKey(p.name); if (!key) continue;
+        let it = map.get(key);
+        if (!it) { it = { key: "a:" + key, name: p.name.replace(/\s*\([^)]*\)/g, "").trim() || p.name, amounts: {}, recipes: [], days: [] }; map.set(key, it); }
+        if (p.qty > 1) it.name = p.name.replace(/\s*\([^)]*\)/g, "").trim() || p.name; // Mehrzahl bevorzugen
+        if (p.qty != null) it.amounts[p.unit] = (it.amounts[p.unit] || 0) + p.qty;
+        if (!it.recipes.includes(r.name)) it.recipes.push(r.name);
+        if (!it.days.includes(label)) it.days.push(label);
       }
     }
-    return [...map.values()];
+    return [...map.values()].map(it => ({ ...it, qty: Object.entries(it.amounts).map(([u, q]) => fmtQty(q, u)).join(" + ") }));
+  }
+
+  // ---------- Einkaufsliste: Wischen, Bearbeiten, Löschen ----------
+  function attachSwipeDelete(el, onDelete) {
+    let sx = 0, sy = 0, dx = 0, pid = null, mode = null;
+    el.addEventListener("pointerdown", e => { if (e.target.closest("input")) return; pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; mode = null; });
+    el.addEventListener("pointermove", e => {
+      if (e.pointerId !== pid) return;
+      const mx = e.clientX - sx, my = e.clientY - sy;
+      if (!mode) {
+        if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my)) { mode = "x"; el.setPointerCapture(pid); el.style.transition = "none"; el.parentElement.classList.add("swiping"); }
+        else if (Math.abs(my) > 10) mode = "y";
+      }
+      if (mode === "x") { dx = Math.min(0, mx); el.style.transform = `translateX(${dx}px)`; }
+    });
+    const end = e => {
+      if (e.pointerId !== pid) return; pid = null;
+      if (mode === "x") {
+        el.dataset.swiped = "1"; setTimeout(() => { delete el.dataset.swiped; }, 350);
+        el.style.transition = "transform .2s";
+        if (dx < -90) { el.style.transform = "translateX(-110%)"; setTimeout(onDelete, 180); }
+        else { el.style.transform = ""; setTimeout(() => el.parentElement && el.parentElement.classList.remove("swiping"), 200); }
+      }
+      mode = null;
+    };
+    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  }
+  function removeShopItem(it) {
+    const prev = JSON.parse(JSON.stringify(S.shop));
+    const checked = { ...S.shop.checked }; delete checked[it.key];
+    if (it.manual) S.shop = { ...S.shop, checked, extra: S.shop.extra.filter(x => x.id !== it.extraId) };
+    else S.shop = { ...S.shop, checked, hidden: { ...S.shop.hidden, [it.key]: true } };
+    saveShop(); render();
+    toast("„" + it.title + "“ gelöscht", { label: "Rückgängig", fn: () => { S.shop = prev; saveShop(); render(); } });
+  }
+  function toggleShop(it, on) {
+    const c = { ...S.shop.checked }; if (on) c[it.key] = true; else delete c[it.key];
+    S.shop = { ...S.shop, checked: c }; saveShop(); render();
+  }
+  function shopRow(it) {
+    const done = !!S.shop.checked[it.key];
+    const cb = h("input", { type: "checkbox", checked: done, "aria-label": (done ? "Nicht mehr abgehakt: " : "Abhaken: ") + it.title,
+      onchange: e => toggleShop(it, e.target.checked) });
+    let inner;
+    const body = h("button", { type: "button", class: "shop-text", onclick: () => { if (!inner.dataset.swiped) editShopItem(it); } },
+      h("span", { class: "shop-title", text: it.title }),
+      it.brand ? h("span", { class: "shop-brand", text: it.brand }) : null,
+      it.sub ? h("span", { class: "from", text: it.sub }) : null);
+    inner = h("div", { class: "shop-item" + (done ? " checked" : "") }, cb, body);
+    attachSwipeDelete(inner, () => removeShopItem(it));
+    return h("div", { class: "swipe-wrap" }, h("div", { class: "swipe-bg", "aria-hidden": "true", text: "Löschen 🗑" }), inner);
+  }
+  function editShopItem(it) {
+    const n = (S.shop.notes || {})[it.key] || {};
+    const x = it.manual ? (S.shop.extra.find(e => e.id === it.extraId) || {}) : {};
+    const field = (id, label, el) => h("div", { class: "field" }, h("label", { for: id, text: label }), el);
+    const qty = h("input", { id: "si-qty", value: it.manual ? (x.qty || "") : (n.qty || it.qty || ""), placeholder: "z. B. 400 ml", maxlength: "30" });
+    const name = it.manual ? h("input", { id: "si-name", value: x.name || x.text || "", required: true, maxlength: "80" }) : null;
+    const brand = h("input", { id: "si-brand", value: it.manual ? (x.brand || "") : (n.brand || ""), placeholder: "z. B. Mutti, Bio, passiert", maxlength: "60" });
+    sheetWrap([
+      h("div", { class: "bar", style: "justify-content:space-between;flex-wrap:nowrap" }, h("h2", { text: it.manual ? "Eintrag bearbeiten" : it.name }),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Schließen", onclick: closeSheet, text: "✕" })),
+      it.sub ? h("p", { class: "sub", text: it.sub }) : null,
+      h("form", { class: "add", onsubmit: e => {
+        e.preventDefault();
+        const q = qty.value.trim(), b = brand.value.trim();
+        if (it.manual) {
+          const nm = name.value.trim(); if (!nm) return;
+          S.shop = { ...S.shop, extra: S.shop.extra.map(e2 => e2.id === it.extraId ? { id: e2.id, name: nm, qty: q, brand: b } : e2) };
+        } else {
+          const notes = { ...(S.shop.notes || {}) }, entry = {};
+          if (q && q !== it.qty) entry.qty = q; if (b) entry.brand = b;
+          if (Object.keys(entry).length) notes[it.key] = entry; else delete notes[it.key];
+          S.shop = { ...S.shop, notes };
+        }
+        saveShop(); closeSheet(); render(); toast("Gespeichert.");
+      } },
+        h("div", { class: "grid-shop" }, field("si-qty", "Menge", qty), name ? field("si-name", "Lebensmittel", name) : null),
+        field("si-brand", "Marke / Spezifikation", brand),
+        h("div", { class: "bar" }, h("button", { class: "btn primary", type: "submit", text: "Speichern" }),
+          h("button", { class: "btn ghost danger", type: "button", onclick: () => { closeSheet(); removeShopItem(it); }, text: "🗑 Löschen" }))),
+    ], "Eintrag bearbeiten");
   }
   function viewShop() {
-    const items = shopItems();
-    $view.append(h("div", {}, h("h2", { text: "Einkaufsliste" }), h("p", { class: "sub", text: "Kommt automatisch aus dem Wochenplan. Abhaken sehen beide." })));
-    if (!items.length && !S.shop.extra.length) $view.append(h("div", { class: "note", text: "Noch leer. Plant zuerst ein paar Tage unter „Woche“." }));
-    const row = (key, text, from, onDel) => {
-      const id = "chk-" + hash(key);
-      const cb = h("input", { type: "checkbox", id, checked: !!S.shop.checked[key], onchange: e => {
-        const c = { ...S.shop.checked }; if (e.target.checked) c[key] = true; else delete c[key]; S.shop = { ...S.shop, checked: c }; saveShop(); render(); } });
-      return h("div", { class: "shop-item" + (S.shop.checked[key] ? " checked" : "") }, cb,
-        h("label", { for: id }, text, from ? h("span", { class: "from", text: from }) : null),
-        onDel ? h("button", { class: "icon-btn", type: "button", "aria-label": "Entfernen", onclick: onDel, text: "✕" }) : null);
-    };
-    const sorted = items.slice().sort((a, b) => (!!S.shop.checked[a.key]) - (!!S.shop.checked[b.key]));
-    if (items.length) $view.append(h("div", { class: "list" }, sorted.map(it => row(it.key, it.text, "für " + it.from.join(", ")))));
-    $view.append(h("p", { class: "section-label", text: "Sonst noch was?" }));
-    if (S.shop.extra.length) $view.append(h("div", { class: "list" }, S.shop.extra.map(x => row("x:" + x.id, x.text, null, () => {
-      S.shop = { ...S.shop, extra: S.shop.extra.filter(y => y.id !== x.id) }; saveShop(); render(); }))));
-    const inp = h("input", { id: "extra-item", placeholder: "z. B. Hafermilch, Kaffee …", "aria-label": "Zusätzlicher Artikel", maxlength: "80" });
-    $view.append(h("form", { class: "inline-add", onsubmit: e => {
-      e.preventDefault(); const t = inp.value.trim(); if (!t) return;
-      S.shop = { ...S.shop, extra: [...S.shop.extra, { id: rid(), text: t }] }; saveShop(); render();
-      setTimeout(() => { const n = document.getElementById("extra-item"); if (n) n.focus(); }, 0);
-    } }, inp, h("button", { class: "btn primary", type: "submit", text: "Dazu" })));
+    const notes = S.shop.notes || {}, hidden = S.shop.hidden || {};
+    const auto = shopItems().filter(it => !hidden[it.key]).map(it => {
+      const n = notes[it.key] || {};
+      return { key: it.key, manual: false, name: it.name, qty: it.qty, title: [n.qty || it.qty, it.name].filter(Boolean).join(" "), brand: n.brand || "",
+        sub: (it.recipes.length > 1 ? `für ${it.recipes.length} Rezepte: ${it.recipes.join(", ")}` : `für ${it.recipes[0]}`) + ` · ${it.days.join(", ")}` };
+    });
+    const manual = S.shop.extra.map(x => ({ key: "x:" + x.id, manual: true, extraId: x.id, name: x.name || x.text || "", qty: x.qty || "",
+      title: [x.qty, x.name || x.text].filter(Boolean).join(" "), brand: x.brand || "", sub: "" }));
+    const all = [...manual, ...auto].sort((a, b) => (!!S.shop.checked[a.key]) - (!!S.shop.checked[b.key]));
+    $view.append(h("div", {}, h("h2", { text: "Einkaufsliste" }),
+      h("p", { class: "sub", text: "Kommt automatisch aus dem Wochenplan, gleiche Zutaten werden zusammengerechnet. Abhaken sehen beide." })));
+
+    const qI = h("input", { id: "x-qty", placeholder: "Menge", "aria-label": "Menge, z. B. 400 ml", maxlength: "30" });
+    const nI = h("input", { id: "x-name", class: "span2", placeholder: "Lebensmittel, z. B. Dosentomaten", "aria-label": "Lebensmittel", maxlength: "80" });
+    const bI = h("input", { id: "x-brand", class: "span2", placeholder: "Marke / Spezifikation (optional)", "aria-label": "Marke oder Spezifikation", maxlength: "60" });
+    $view.append(h("form", { class: "shop-add", onsubmit: e => {
+      e.preventDefault(); const nm = nI.value.trim(); if (!nm) { nI.focus(); return; }
+      S.shop = { ...S.shop, extra: [{ id: rid(), name: nm, qty: qI.value.trim(), brand: bI.value.trim() }, ...S.shop.extra] };
+      saveShop(); render(); toast("„" + nm + "“ steht auf der Liste.");
+      setTimeout(() => { const f = document.getElementById("x-qty"); if (f) f.focus(); }, 0);
+    } }, qI, nI, bI, h("button", { class: "btn primary", type: "submit", text: "Dazu" })));
+
+    if (!all.length) { $view.append(h("div", { class: "note", text: "Noch leer. Plant ein paar Tage unter „Woche“ oder tragt oben etwas ein." })); return; }
+    $view.append(h("div", { class: "list" }, all.map(shopRow)),
+      h("p", { class: "status", text: "Tipp: Nach links wischen zum Löschen, antippen für Marke oder Menge." }));
     if (Object.keys(S.shop.checked).length) $view.append(h("div", { class: "bar" }, h("button", { class: "btn ghost", type: "button", onclick: () => {
-      S.shop = { checked: {}, extra: S.shop.extra.filter(x => !S.shop.checked["x:" + x.id]) }; saveShop(); render(); }, text: "Abgehakte zurücksetzen" })));
+      const hid = { ...hidden }; Object.keys(S.shop.checked).forEach(k => { if (k.startsWith("a:")) hid[k] = true; });
+      S.shop = { ...S.shop, checked: {}, hidden: hid, extra: S.shop.extra.filter(x => !S.shop.checked["x:" + x.id]) };
+      saveShop(); render(); toast("Abgehakte entfernt.");
+    }, text: "Abgehakte entfernen" })));
   }
 
   function viewRecipes() {
